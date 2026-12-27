@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import CreateRoomForm from '../components/CreateRoomForm';
 import JoinRoomForm from '../components/JoinRoomForm';
 import { createRoom, joinRoom } from '../api/roomApi';
+import { saveCurrentParticipant } from '../session';
 
 function HomePage() {
   const [loading, setLoading] = useState(false);
@@ -15,6 +16,7 @@ function HomePage() {
     setError(null);
     try {
       const room = await createRoom({ displayName });
+      saveCurrentParticipant(room.roomId, room.currentParticipant);
       navigate(`/room/${room.roomId}`);
     } catch (err) {
       setError(err.message);
@@ -28,6 +30,7 @@ function HomePage() {
     setError(null);
     try {
       const room = await joinRoom(roomId, { displayName });
+      saveCurrentParticipant(room.roomId, room.currentParticipant);
       navigate(`/room/${room.roomId}`);
     } catch (err) {
       setError(err.message);
