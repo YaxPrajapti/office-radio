@@ -12,6 +12,8 @@ public class SystemConstants {
     public static final String RESOURCE_NOT_FOUND_MESSAGE = "Resource you are looking for does not exists";
     public static final String ROOM_JOIN_FAILED_CODE = "ROOM_JOIN_FAILED";
     public static final String ROOM_JOIN_FAILED_MESSAGE = "Unable to join the room. Please try again.";
+    public static final String UNAUTHORIZED_CODE = "UNAUTHORIZED";
+    public static final String UNAUTHORIZED_MESSAGE = "You are not a participant in this room.";
     public static final String SESSION_PARTICIPANT_KEY = "PARTICIPANT";
 
     private SystemConstants() {
