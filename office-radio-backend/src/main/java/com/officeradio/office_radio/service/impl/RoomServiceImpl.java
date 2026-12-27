@@ -1,16 +1,21 @@
 package com.officeradio.office_radio.service.impl;
 
 import com.officeradio.office_radio.common.SystemConstants;
+import com.officeradio.office_radio.dto.queue.AddQueueItemRequest;
+import com.officeradio.office_radio.dto.queue.QueueItemResponse;
+import com.officeradio.office_radio.dto.queue.QueueResponse;
 import com.officeradio.office_radio.dto.room.CreateRoomRequest;
 import com.officeradio.office_radio.dto.room.CreateRoomResponse;
 import com.officeradio.office_radio.dto.room.JoinRoomRequest;
 import com.officeradio.office_radio.dto.room.JoinRoomResponse;
 import com.officeradio.office_radio.dto.room.participant.ParticipantResponse;
 import com.officeradio.office_radio.entity.Participant;
+import com.officeradio.office_radio.entity.QueueItem;
 import com.officeradio.office_radio.entity.Room;
 import com.officeradio.office_radio.exception.ResourceNotFoundException;
 import com.officeradio.office_radio.exception.RoomCreationException;
 import com.officeradio.office_radio.exception.RoomJoinException;
+import com.officeradio.office_radio.exception.UnauthorizedException;
 import com.officeradio.office_radio.repository.RoomRepository;
 import com.officeradio.office_radio.service.RoomService;
 import com.officeradio.office_radio.websocket.RoomWebSocketHub;
@@ -20,9 +25,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 @Service
 @RequiredArgsConstructor
@@ -60,11 +67,7 @@ public class RoomServiceImpl implements RoomService {
             String roomId,
             HttpServletRequest request
     ) {
-        Room room = roomRepository.findById(roomId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Room does not exist with roomId: " + roomId
-                ));
-
+        Room room = getRoom(roomId);
         HttpSession session = request.getSession();
         String sessionKey = sessionKey(roomId);
         Participant participant = findSessionParticipant(room, session, sessionKey)
@@ -78,10 +81,92 @@ public class RoomServiceImpl implements RoomService {
                 room.removeParticipant(participant.id());
                 throw exception;
             }
-            roomWebSocketHub.broadcast(room);
+            roomWebSocketHub.broadcastRoomSnapshot(room);
         }
 
         return toJoinRoomResponse(room, participant);
+    }
+
+    /**
+     * 1. Find the room
+     * 2. Read PARTICIPANT:{roomId} from the session
+     * 3. Reject the request if no participant mapping exists
+     * 4. Find that participant inside the room
+     * 5. Create a QueueItem using:
+     * - generated queue item ID
+     * - YouTube URL
+     * - participant ID
+     * - participant display name
+     * - current timestamp
+     * 6. Append it to the room's SongQueue
+     * 7. Increment the room version
+     * 8. Build the updated QueueResponse
+     * 9. Broadcast QUEUE_UPDATED over WebSocket
+     * 10. Return the updated queue
+     *
+     * @param addQueueItemRequest
+     * @param roomId
+     * @param httpServletRequest
+     * @return
+     */
+    @Override
+    public QueueResponse addQueueItem(AddQueueItemRequest addQueueItemRequest,
+                                      String roomId,
+                                      HttpServletRequest httpServletRequest
+    ) {
+        Room room = getRoom(roomId);
+
+        HttpSession session = httpServletRequest.getSession(false);
+        if (session == null) {
+            throw new UnauthorizedException("No session exists for this room");
+        }
+
+        String sessionKey = sessionKey(roomId);
+        Participant participant = findSessionParticipant(room, session, sessionKey)
+                .orElseThrow(() -> new UnauthorizedException(
+                        "The current session is not a participant in this room"
+                ));
+
+        // add the item in room's queue and increment the version
+        QueueItem queueItem = room.addQueueItem(new QueueItem(
+                UUID.randomUUID().toString(),
+                addQueueItemRequest.youtubeUrl(),
+                participant.id(),
+                participant.displayName(),
+                Instant.now()
+        ));
+        String currentItemId = room.getSongQueue().getCurrentItemId();
+        List<QueueItemResponse> queueItemResponses = IntStream
+                .range(0, room.getSongQueue().getItems().size())
+                .mapToObj(index -> toQueueItemResponse(
+                        room.getSongQueue().getItems().get(index),
+                        index + 1,
+                        currentItemId
+                ))
+                .toList();
+
+        QueueResponse queueResponse = new QueueResponse(roomId, room.getVersion(), queueItemResponses);
+        // broadcast the message
+        roomWebSocketHub.broadcastQueueUpdated(room, queueResponse);
+        return queueResponse;
+    }
+
+    private QueueItemResponse toQueueItemResponse(QueueItem queueItem, int position, String currentItemId) {
+        return new QueueItemResponse(
+                queueItem.id(),
+                queueItem.youtubeUrl(),
+                new ParticipantResponse(queueItem.addedByParticipantId(), queueItem.addedByDisplayName()),
+                position,
+                queueItem.id().equals(currentItemId),
+                queueItem.addedAt()
+        );
+    }
+
+    private Room getRoom(String roomId) {
+        return roomRepository.findById(roomId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Room does not exist with roomId: " + roomId
+                ));
     }
 
     private Optional<Participant> findSessionParticipant(

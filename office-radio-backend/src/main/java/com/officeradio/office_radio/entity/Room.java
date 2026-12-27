@@ -18,6 +18,8 @@ public class Room {
     private final String hostId;
     @Getter
     private long version = 1L;
+    @Getter
+    private final SongQueue songQueue = new SongQueue();
 
     public Room(String id, Participant creator) {
         if (id == null || id.isBlank()) {
@@ -68,6 +70,19 @@ public class Room {
     }
 
     public synchronized RoomSnapshot snapshot() {
-        return new RoomSnapshot(this.id, this.hostId, this.version, this.getParticipants());
+        return new RoomSnapshot(
+                this.id,
+                this.hostId,
+                this.version,
+                this.getParticipants(),
+                this.songQueue.getItems(),
+                this.songQueue.getCurrentItemId()
+        );
+    }
+
+    public synchronized QueueItem addQueueItem(QueueItem queueItem) {
+        songQueue.append(queueItem);
+        version++;
+        return queueItem;
     }
 }

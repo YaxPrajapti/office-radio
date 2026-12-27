@@ -76,4 +76,13 @@ public class GlobalExceptionHandler {
         );
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
     }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnauthorizedException(UnauthorizedException ex) {
+        ApiErrorResponse errorResponse = new ApiErrorResponse(
+                SystemConstants.UNAUTHORIZED_CODE,
+                SystemConstants.UNAUTHORIZED_MESSAGE
+        );
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errorResponse);
+    }
 }
